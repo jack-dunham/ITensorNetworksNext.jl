@@ -138,7 +138,7 @@ The subgraph of `graph` spanned by the edges with an endpoint in `vertices`. Unl
 `subgraph`, it includes the neighbours of `vertices`, but no edge between two neighbours.
 """
 function incident_subgraph(graph::AbstractGraph, vertices)
-    edges = mapreduce(v -> incident_edges(graph, v; dir = :both), union, vertices)
+    edges = unique(Iterators.flatten(incident_edges(graph, v; dir = :both) for v in vertices))
     return edge_subgraph(graph, edges)
 end
 

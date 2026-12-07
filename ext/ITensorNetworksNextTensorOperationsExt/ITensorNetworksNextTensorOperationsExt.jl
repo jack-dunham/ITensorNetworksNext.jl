@@ -1,6 +1,6 @@
 module ITensorNetworksNextTensorOperationsExt
 
-using ITensorBase: AbstractITensor, ITensor, mulopadd!, names, unnamed
+using ITensorBase: AbstractITensor, ITensor, names, unnamed
 using ITensorNetworksNext: ITensorNetworksNext
 using TensorAlgebra: TensorOperationsContract, contractadd!
 using TensorOperations: TensorOperations as TO
@@ -9,31 +9,45 @@ using TensorOperations: TensorOperations as TO
 function contract_allocator(alg::TensorOperationsContract)
     return something(alg.allocator, TO.DefaultAllocator())
 end
+contract_backend(alg::TensorOperationsContract) = something(alg.backend, TO.DefaultBackend())
 
 # As in `TO.ncon`, each intermediate is an allocator temporary, freed once the next step reads it.
 function ITensorNetworksNext.prod_tensors!(
         alg::TensorOperationsContract, y, x, xs...; conjlist = falses(length(xs) + 1)
     )
-    allocator = contract_allocator(alg)
+    backend, allocator = contract_backend(alg), contract_allocator(alg)
     checkpoint = TO.allocator_checkpoint!(allocator)
-    op(i) = conjlist[i] ? conj : identity
-    opx = op(1)
+    a, labels_a, conj_a = unnamed(x), names(x), first(conjlist)
     for (i, m) in enumerate(Base.front(xs))
-        labels = Tuple(symdiff(names(x), names(m)))
-        pA, pB, pAB = TO.contract_indices(Tuple(names(x)), Tuple(names(m)), labels)
+        labels = [filter(∉(names(m)), labels_a); filter(∉(labels_a), names(m))]
+        pA, pB, pAB = contract_perms(labels_a, names(m), labels)
         z = TO.tensoralloc_contract(
-            TO.promote_contract(eltype(x), eltype(m)), unnamed(x), pA, opx === conj,
+            promote_type(eltype(a), eltype(m)), a, pA, conj_a,
             unnamed(m), pB, conjlist[i + 1], pAB, Val(true), allocator
         )
-        z = ITensor(z, labels)
-        mulopadd!(z, opx, x, op(i + 1), m, true, false; alg)
-        i > 1 && TO.tensorfree!(unnamed(x), allocator)
-        x, opx = z, identity
+        TO.tensorcontract!(
+            z, a, pA, conj_a, unnamed(m), pB, conjlist[i + 1], pAB, true, false,
+            backend, allocator
+        )
+        i > 1 && TO.tensorfree!(a, allocator)
+        a, labels_a, conj_a = z, labels, false
     end
-    mulopadd!(y, opx, x, op(length(xs) + 1), last(xs), true, false; alg)
-    length(xs) > 1 && TO.tensorfree!(unnamed(x), allocator)
+    pA, pB, pAB = contract_perms(labels_a, names(last(xs)), names(y))
+    TO.tensorcontract!(
+        unnamed(y), a, pA, conj_a, unnamed(last(xs)), pB, last(conjlist), pAB, true, false,
+        backend, allocator
+    )
+    length(xs) > 1 && TO.tensorfree!(a, allocator)
     TO.allocator_reset!(allocator, checkpoint)
     return y
+end
+
+# `TO.contract_indices` on positions in `[labels_a; labels_b]`, since it allocates per
+# element on tuples of index names.
+function contract_perms(labels_a, labels_b, labels_c)
+    all = [labels_a; labels_b]
+    pos(ns) = Tuple(Int[findfirst(==(n), all) for n in ns])
+    return TO.contract_indices(pos(labels_a), pos(labels_b), pos(labels_c))
 end
 
 # The labels after each absorption are worked out here, so that a method for the data's
