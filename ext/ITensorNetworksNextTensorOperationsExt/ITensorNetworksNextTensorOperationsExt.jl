@@ -19,8 +19,10 @@ function ITensorNetworksNext.prod_tensors!(
     op(i) = conjlist[i] ? conj : identity
     opx = op(1)
     for (i, m) in enumerate(Base.front(xs))
-        labels = Tuple(symdiff(names(x), names(m)))
-        pA, pB, pAB = TO.contract_indices(Tuple(names(x)), Tuple(names(m)), labels)
+        labels = (filter(∉(names(m)), names(x))..., filter(∉(names(x)), names(m))...)
+        all = [names(x); names(m)]
+        pos(ns) = Tuple(Int[findfirst(==(n), all) for n in ns])
+        pA, pB, pAB = TO.contract_indices(pos(names(x)), pos(names(m)), pos(labels))
         z = TO.tensoralloc_contract(
             TO.promote_contract(eltype(x), eltype(m)), unnamed(x), pA, opx === conj,
             unnamed(m), pB, conjlist[i + 1], pAB, Val(true), allocator

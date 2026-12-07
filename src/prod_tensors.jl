@@ -134,7 +134,7 @@ end
 function prod_tensors(tensors, alg::Sliced; conjlist = falses(length(tensors)))
     tensors = map(state, tensors)
     isone(length(tensors)) && return only(conjlist) ? conj(only(tensors)) : only(tensors)
-    is = mapreduce(inds, symdiff, tensors)
+    is = mapreduce(inds, (a, b) -> [filter(∉(b), a); filter(∉(a), b)], tensors)
     i = argmax(length, is)
     T = mapreduce(eltype, promote_type, tensors)
     storage = similar(unnamed(first(tensors)), T, Tuple(map(length, is)))
