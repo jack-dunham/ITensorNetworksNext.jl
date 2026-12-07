@@ -529,9 +529,11 @@ function bp_gate_factorize!(
         message_gauge(m; alg = subalgorithm.eigh_alg) for
             m in incoming_messages(env, v => w)
     ]
-    ψ = absorb_matrices!(subalgorithm.contract_alg, state[v], first.(roots)...)
     bondname = only(intersect(names(state[v]), names(env[w => v])))
-    Q, R = qr_compact!(ψ, setdiff(names(ψ), [bondname], names(op)))
+    # With the bond and the gate's names stored last, `qr_compact!` needs no permuted copy.
+    trailing = (bondname, intersect(names(op), names(state[v]))...)
+    ψ = absorb_matrices!(subalgorithm.contract_alg, state[v], first.(roots)...; trailing)
+    Q, R = qr_compact!(ψ, setdiff(names(ψ), trailing))
     return Q, R, last.(roots)
 end
 
@@ -587,11 +589,16 @@ end
     bp_gate_restore!(subalgorithm, Q, R, inverse_roots)
 
 The vertex tensor `Q * R` with the gauge of [`bp_gate_factorize!`](@ref) undone by
-contracting `inverse_roots`. The data of `Q` may be overwritten.
+contracting `inverse_roots`. The data of `Q` may be overwritten. If `R` is square, it is
+absorbed with the inverse roots by `absorb_matrices!`.
 """
 function bp_gate_restore!(
         subalgorithm::SimpleBPGateUpdate, Q::AbstractITensor, R::AbstractITensor,
         inverse_roots
     )
-    return absorb_matrices!(subalgorithm.contract_alg, Q, inverse_roots...) * R
+    rank = only(filter(i -> name(i) in names(R), inds(Q)))
+    if length(R) != length(rank)^2
+        return absorb_matrices!(subalgorithm.contract_alg, Q, inverse_roots...) * R
+    end
+    return absorb_matrices!(subalgorithm.contract_alg, Q, inverse_roots..., R)
 end

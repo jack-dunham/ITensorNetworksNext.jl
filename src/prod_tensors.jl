@@ -53,12 +53,13 @@ function prod_tensors!(alg, y, x, xs...; conjlist = falses(length(xs) + 1))
 end
 
 """
-    absorb_matrices!(alg, t, matrices...) -> t * matrices[1] * matrices[2] * …
+    absorb_matrices!(alg, t, matrices...; trailing = ()) -> t * matrices[1] * …
 
 Contract each matrix into `t` in turn. `t` may be overwritten: a method for `alg` can reuse
-its memory.
+its memory. A method that forms the product in place puts the names `trailing` last in the
+result's storage order, in that order; others ignore it.
 """
-absorb_matrices!(_alg, t, matrices...) = foldl(*, matrices; init = t)
+absorb_matrices!(_alg, t, matrices...; trailing = ()) = foldl(*, matrices; init = t)
 
 # The tree that folds `labels` from the left, so `(a, b, c)` gives `((a, b), c)`.
 function left_associative_tree(labels)

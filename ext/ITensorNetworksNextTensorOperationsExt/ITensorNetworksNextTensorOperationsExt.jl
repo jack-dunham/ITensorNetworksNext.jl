@@ -39,14 +39,20 @@ end
 # The labels after each absorption are worked out here, so that a method for the data's
 # array type sees only arrays and labels.
 function ITensorNetworksNext.absorb_matrices!(
-        alg::TensorOperationsContract, t::AbstractITensor, matrices::AbstractITensor...
+        alg::TensorOperationsContract, t::AbstractITensor, matrices::AbstractITensor...;
+        trailing = ()
     )
     isempty(matrices) && return t
 
     labels_dests = accumulate(matrices; init = names(t)) do labels, m
-        shared, added = intersect(names(m), labels), setdiff(names(m), labels)
-        return replace(labels, only(shared) => only(added))
+        k = findfirst(∈(names(m)), labels)
+        return [labels[1:(k - 1)]; setdiff(names(m), labels); labels[(k + 1):end]]
     end
+    issubset(trailing, last(labels_dests)) || throw(
+        ArgumentError("`trailing` names $trailing are not all names of the product.")
+    )
+    labels_last = (filter(∉(trailing), last(labels_dests))..., trailing...)
+    labels_dests = (Base.front(labels_dests)..., labels_last)
 
     a = ITensorNetworksNext.absorb_matrices!(
         alg, unnamed(t), names(t), unnamed.(matrices), names.(matrices), labels_dests
@@ -73,21 +79,7 @@ function ITensorNetworksNext.check_input(
         a::DenseArray, matrices::Tuple
     )
     for matrix in matrices
-        if !(matrix isa AbstractMatrix)
-            throw(
-                ArgumentError(
-                    "`absorb_matrices!` with `TensorOperationsContract` needs matrices, " *
-                        "got an array of dimension $(ndims(matrix))."
-                )
-            )
-        elseif size(matrix, 1) != size(matrix, 2)
-            throw(
-                ArgumentError(
-                    "`absorb_matrices!` with `TensorOperationsContract` needs square " *
-                        "matrices, got size $(size(matrix))."
-                )
-            )
-        elseif eltype(a) !== eltype(matrix)
+        if eltype(a) !== eltype(matrix)
             throw(
                 ArgumentError(
                     "`absorb_matrices!` with `TensorOperationsContract` needs matrices of " *
@@ -100,7 +92,7 @@ function ITensorNetworksNext.check_input(
 end
 
 # The product is formed in `a`'s memory and one allocator scratch array, freed on return,
-# which needs square matrices of `a`'s element type.
+# so each matrix must keep `a`'s length and element type, and `a` is returned reshaped.
 function ITensorNetworksNext.absorb_matrices!(
         alg::TensorOperationsContract, a::DenseArray, labels_a,
         matrices::Tuple, labels_matrices::Tuple, labels_dests::Tuple
@@ -114,7 +106,17 @@ function ITensorNetworksNext.absorb_matrices!(
 
     x, other, labels_x = a, scratch, labels_a
     for (m, labels_m, labels_y) in zip(matrices, labels_matrices, labels_dests)
-        y = other
+        dims_y = map(labels_y) do l
+            k = findfirst(==(l), labels_x)
+            return isnothing(k) ? size(m, findfirst(==(l), labels_m)) : size(x, k)
+        end
+        prod(dims_y) == length(a) || throw(
+            ArgumentError(
+                "`absorb_matrices!` with `TensorOperationsContract` needs matrices that " *
+                    "keep the array's length, got size $(Tuple(dims_y)) from $(size(a))."
+            )
+        )
+        y = reshape(other, Tuple(dims_y))
 
         # cuTENSOR 2.7 rejects outputs of 2^30 elements whose last extent has no small
         # factor, so those are written in blocks of the last leg, which `x` or `m` carries.
@@ -139,7 +141,7 @@ function ITensorNetworksNext.absorb_matrices!(
 
     TO.tensorfree!(scratch, allocator)
     TO.allocator_reset!(allocator, checkpoint)
-    return a
+    return reshape(a, size(x))
 end
 
 end

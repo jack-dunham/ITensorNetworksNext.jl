@@ -185,10 +185,26 @@ end
             ψ = randn(legs)
             matrices = [matrix(Float64, legs[k]) for k in 1:n]
             expected = foldl(*, matrices; init = copy(ψ))
-            @test absorb_matrices!(alg, ψ, matrices...) ≈ expected
+            @test absorb_matrices!(alg, copy(ψ), matrices...) ≈ expected
+            trailing = Tuple(names(expected)[1:2])
+            result = absorb_matrices!(alg, copy(ψ), matrices...; trailing)
+            @test result ≈ expected
+            if alg isa TensorOperationsContract && n > 0
+                @test Tuple(names(result)[(end - 1):end]) == trailing
+            end
+        end
+        if alg isa TensorOperationsContract
+            # A matrix from the length-4 index to indices of lengths 2 and 2 splits that index.
+            ψ = randn(legs)
+            m = randn((Index(2), Index(2), legs[3]))
+            expected = ψ * m
+            a = unnamed(ψ)
+            result = absorb_matrices!(alg, ITensor(a, names(ψ)), m)
+            @test pointer(unnamed(result)) == pointer(a)
+            @test result ≈ expected
         end
         # TensorOperations forms the product in place, so it rejects a wider element type or a
-        # non-square matrix.
+        # matrix that changes the length.
         for (ψ, m) in (
                 (randn(legs), matrix(ComplexF64, legs[1])),
                 (randn(legs), randn((Index(5), legs[1]))),
