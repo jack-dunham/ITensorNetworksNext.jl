@@ -134,14 +134,18 @@ end
 function prod_tensors(tensors, alg::Sliced; conjlist = falses(length(tensors)))
     tensors = map(state, tensors)
     isone(length(tensors)) && return only(conjlist) ? conj(only(tensors)) : only(tensors)
-    is = mapreduce(inds, (a, b) -> [filter(∉(b), a); filter(∉(a), b)], tensors)
-    i = argmax(length, is)
+    ns = mapreduce(names, (a, b) -> [filter(∉(b), a); filter(∉(a), b)], tensors)
+    dims = map(ns) do n
+        t = tensors[findfirst(t -> n in names(t), tensors)]
+        return size(unnamed(t), findfirst(==(n), names(t)))
+    end
+    k = argmax(dims)
     T = mapreduce(eltype, promote_type, tensors)
-    storage = similar(unnamed(first(tensors)), T, Tuple(map(length, is)))
-    result = ITensor(storage, Tuple(map(name, is)))
-    for r in Iterators.partition(1:length(i), cld(length(i), alg.nblocks))
-        block = map(t -> name(i) in names(t) ? view(t, name(i) => r) : t, tensors)
-        prod_tensors!(alg.contract_alg, view(result, name(i) => r), block...; conjlist)
+    storage = similar(unnamed(first(tensors)), T, Tuple(dims))
+    result = ITensor(storage, Tuple(ns))
+    for r in Iterators.partition(1:dims[k], cld(dims[k], alg.nblocks))
+        block = map(t -> ns[k] in names(t) ? view(t, ns[k] => r) : t, tensors)
+        prod_tensors!(alg.contract_alg, view(result, ns[k] => r), block...; conjlist)
     end
     return result
 end
